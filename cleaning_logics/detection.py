@@ -1,5 +1,7 @@
 import pandas
 
+from cleaning_logics.numbers import parse_number
+
 
 def normalize_column_name(column):
     return (
@@ -46,6 +48,8 @@ def looks_like_identifier_name(column_name):
         "ref",
         "sku",
         "code",
+        "postal_code",
+        "zip_code",
     ]
 
     if column_name in identifier_names:
@@ -100,6 +104,48 @@ def looks_like_date_name(column_name):
     return False
 
 
+def looks_like_number_name(column_name):
+    number_words = [
+        "price",
+        "amount",
+        "quantity",
+        "qty",
+        "total",
+        "revenue",
+        "sales",
+        "cost",
+        "profit",
+        "discount",
+        "tax",
+        "balance",
+        "value",
+    ]
+
+    for word in number_words:
+        if word in column_name:
+            return True
+
+    return False
+
+
+def get_numeric_sample_ratio(series):
+    sample_values = get_sample_values(
+        series,
+        limit=25
+    )
+
+    if len(sample_values) == 0:
+        return 0
+
+    numeric_values = 0
+
+    for value in sample_values:
+        if parse_number(value) is not None:
+            numeric_values += 1
+
+    return numeric_values / len(sample_values)
+
+
 def detect_column_type(sales_data, column):
     column_name = normalize_column_name(column)
     series = sales_data[column]
@@ -107,36 +153,74 @@ def detect_column_type(sales_data, column):
     if looks_like_identifier_name(column_name):
         return {
             "column": column,
-            "type": "identifier"
+            "type": "identifier",
+            "confidence": "high",
+            "reason": "The column name looks like an identifier."
         }
 
-    if looks_like_product_name(column_name):
+    if looks_like_product_name(column_name) and not looks_like_number_name(column_name):
         return {
             "column": column,
-            "type": "product"
+            "type": "product",
+            "confidence": "high",
+            "reason": "The column name looks like a product field."
         }
 
     if pandas.api.types.is_datetime64_any_dtype(series):
         return {
             "column": column,
-            "type": "date"
+            "type": "date",
+            "confidence": "high",
+            "reason": "Pandas already recognizes the column as dates."
         }
 
     if looks_like_date_name(column_name):
         return {
             "column": column,
-            "type": "date"
+            "type": "date",
+            "confidence": "medium",
+            "reason": "The column name contains a date or time word."
         }
 
     if pandas.api.types.is_numeric_dtype(series):
         return {
             "column": column,
-            "type": "number"
+            "type": "number",
+            "confidence": "high",
+            "reason": "Pandas already recognizes the values as numbers."
+        }
+
+    numeric_sample_ratio = get_numeric_sample_ratio(
+        series
+    )
+
+    if (
+        looks_like_number_name(column_name)
+        and numeric_sample_ratio >= 0.5
+    ):
+        return {
+            "column": column,
+            "type": "number",
+            "confidence": "high",
+            "reason": (
+                "The column name is numeric and at least half the sample values "
+                "can be read as numbers."
+            )
+        }
+
+    if numeric_sample_ratio >= 0.8:
+        return {
+            "column": column,
+            "type": "number",
+            "confidence": "medium",
+            "reason": "Most sample values can be read as numbers."
         }
 
     return {
         "column": column,
-        "type": "text"
+        "type": "text",
+        "confidence": "medium",
+        "reason": "The values are treated as normal text."
     }
 
 
